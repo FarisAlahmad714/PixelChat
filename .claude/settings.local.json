@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(npx create-expo-app:*)",
+      "Bash(npx expo install:*)",
+      "Bash(npm install:*)",
+      "Bash(taskkill:*)",
+      "Bash(mkdir:*)",
+      "WebFetch(domain:expo.dev)",
+      "Read(//c/Users/Faris/Downloads/Telegram Desktop/**)",
+      "Bash(npx expo start:*)",
+      "WebFetch(domain:docs.expo.dev)",
+      "Read(//c/Users/Faris/OneDrive/Desktop/Code/___0/StorageSwipe/StorageSwipe/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
