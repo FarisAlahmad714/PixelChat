@@ -148,28 +148,39 @@ export default function Settings() {
     );
   };
 
-  const SettingRow = ({ title, subtitle, rightContent, onPress }) => (
+  const SettingRow = ({ title, subtitle, rightContent, onPress, isLast = false }) => (
     <TouchableOpacity
       style={{
         backgroundColor: theme.primary,
-        padding: 16,
-        borderRadius: 12,
-        marginBottom: 12,
+        padding: 18,
+        borderRadius: 16,
+        marginBottom: isLast ? 0 : 12,
         borderWidth: 1,
         borderColor: theme.border,
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between'
+        justifyContent: 'space-between',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+        elevation: 2
       }}
       onPress={onPress}
       disabled={!onPress}
+      activeOpacity={onPress ? 0.7 : 1}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>
           {title}
         </Text>
         {subtitle && (
-          <Text style={{ fontSize: 14, color: theme.textSecondary, marginTop: 4 }}>
+          <Text style={{ 
+            fontSize: 14, 
+            color: theme.textSecondary, 
+            marginTop: 6,
+            lineHeight: 20
+          }}>
             {subtitle}
           </Text>
         )}
@@ -256,184 +267,299 @@ export default function Settings() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.secondary }}>
+    <View style={{ flex: 1, backgroundColor: theme.primary }}>
       <StatusBar barStyle={theme.statusBarStyle} />
       {/* Header */}
       <View style={{
-        backgroundColor: theme.primary,
-        paddingTop: 60,
-        paddingBottom: 20,
-        paddingHorizontal: 20,
+        backgroundColor: theme.secondary,
+        paddingTop: 80,
+        paddingBottom: 30,
+        paddingHorizontal: 30,
         borderBottomWidth: 1,
         borderBottomColor: theme.border
       }}>
-        <Text style={{ fontSize: 28, fontWeight: 'bold', color: theme.text, textAlign: 'center' }}>
+        <Text style={{ 
+          fontSize: 36, 
+          fontWeight: '800', 
+          color: theme.text, 
+          textAlign: 'center',
+          letterSpacing: -1
+        }}>
           Settings
         </Text>
-        <Text style={{ fontSize: 16, color: theme.textSecondary, textAlign: 'center', marginTop: 4 }}>
+        <Text style={{ 
+          fontSize: 16, 
+          color: theme.textSecondary, 
+          textAlign: 'center', 
+          marginTop: 8,
+          fontWeight: '400'
+        }}>
           Customize your PixelChat experience
         </Text>
       </View>
 
-      <ScrollView style={{ flex: 1, padding: 20 }}>
+      <ScrollView 
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 24, paddingBottom: 100 }}
+        showsVerticalScrollIndicator={false}
+      >
         
-        {/* Usage & Billing */}
-        <Text style={{ fontSize: 20, fontWeight: 'bold', color: theme.text, marginBottom: 16 }}>
-          📊 Usage & Billing
-        </Text>
+        {/* Usage & Billing Section */}
+        <View style={{
+          backgroundColor: theme.secondary,
+          borderRadius: 20,
+          padding: 20,
+          marginBottom: 24,
+          borderWidth: 1,
+          borderColor: theme.border
+        }}>
+          <Text style={{ 
+            fontSize: 22, 
+            fontWeight: '800', 
+            color: theme.text, 
+            marginBottom: 16,
+            letterSpacing: -0.5
+          }}>
+            📊 Usage & Billing
+          </Text>
         
-        <SettingRow
-          title={`Current Plan: ${TIERS[currentTier]?.name || 'Free'}`}
-          subtitle={usageStats ? `${usageStats.totalEdits} total edits • $${usageStats.totalCost.toFixed(2)} generated` : 'Loading...'}
-          rightContent={<Text style={{ color: theme.accent, fontSize: 16 }}>›</Text>}
-          onPress={() => setModalVisible('billing')}
-        />
-
-        {usageStats && (
           <SettingRow
-            title="Usage This Month"
-            subtitle={currentTier === 'FREE' ? 
-              `${usageStats.dailyEdits}/3 edits today` : 
-              `${usageStats.monthlyEdits}/${TIERS[currentTier]?.monthlyLimit || '∞'} edits this month`}
-            rightContent={
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={{ color: theme.textSecondary, fontSize: 14 }}>
-                  {Math.round((currentTier === 'FREE' ? 
-                    (usageStats.dailyEdits / 3) : 
-                    (usageStats.monthlyEdits / (TIERS[currentTier]?.monthlyLimit || 1))) * 100)}%
+            title={`Current Plan: ${TIERS[currentTier]?.name || 'Free'}`}
+            subtitle={usageStats ? `${usageStats.totalEdits} total edits • $${usageStats.totalCost.toFixed(2)} generated` : 'Loading...'}
+            rightContent={<Text style={{ color: theme.accent, fontSize: 16 }}>›</Text>}
+            onPress={() => setModalVisible('billing')}
+          />
+
+          {usageStats && (
+            <SettingRow
+              title="Usage This Month"
+              subtitle={currentTier === 'FREE' ? 
+                `${usageStats.dailyEdits}/3 edits today` : 
+                `${usageStats.monthlyEdits}/${TIERS[currentTier]?.monthlyLimit || '∞'} edits this month`}
+              rightContent={
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ color: theme.textSecondary, fontSize: 14 }}>
+                    {Math.round((currentTier === 'FREE' ? 
+                      (usageStats.dailyEdits / 3) : 
+                      (usageStats.monthlyEdits / (TIERS[currentTier]?.monthlyLimit || 1))) * 100)}%
+                  </Text>
+                </View>
+              }
+            />
+          )}
+
+          {usageStats && Object.keys(usageStats.mostUsedPresets).length > 0 && (
+            <SettingRow
+              title="Most Used Preset"
+              subtitle={Object.entries(usageStats.mostUsedPresets)
+                .sort(([,a], [,b]) => b - a)[0]?.[0] || 'None'}
+              rightContent={
+                <Text style={{ color: theme.textTertiary, fontSize: 14 }}>
+                  {Object.entries(usageStats.mostUsedPresets)
+                    .sort(([,a], [,b]) => b - a)[0]?.[1] || 0}x
                 </Text>
-              </View>
-            }
-          />
-        )}
+              }
+              isLast
+            />
+          )}
+        </View>
 
-        {usageStats && Object.keys(usageStats.mostUsedPresets).length > 0 && (
-          <SettingRow
-            title="Most Used Preset"
-            subtitle={Object.entries(usageStats.mostUsedPresets)
-              .sort(([,a], [,b]) => b - a)[0]?.[0] || 'None'}
-            rightContent={
-              <Text style={{ color: theme.textTertiary, fontSize: 14 }}>
-                {Object.entries(usageStats.mostUsedPresets)
-                  .sort(([,a], [,b]) => b - a)[0]?.[1] || 0}x
-              </Text>
-            }
-          />
-        )}
-
-        {/* AI & Processing */}
-        <Text style={{ fontSize: 20, fontWeight: 'bold', color: theme.text, marginTop: 32, marginBottom: 16 }}>
-          🤖 AI & Processing
-        </Text>
+        {/* AI & Processing Section */}
+        <View style={{
+          backgroundColor: theme.secondary,
+          borderRadius: 20,
+          padding: 20,
+          marginBottom: 24,
+          borderWidth: 1,
+          borderColor: theme.border
+        }}>
+          <Text style={{ 
+            fontSize: 22, 
+            fontWeight: '800', 
+            color: theme.text, 
+            marginBottom: 16,
+            letterSpacing: -0.5
+          }}>
+            🤖 AI & Processing
+          </Text>
         
-        <SettingRow
-          title="Image Quality"
-          subtitle={`Currently: ${settings.imageQuality.charAt(0).toUpperCase() + settings.imageQuality.slice(1)}`}
-          rightContent={<Text style={{ color: '#007AFF', fontSize: 16 }}>›</Text>}
-          onPress={() => setModalVisible('quality')}
-        />
+          <SettingRow
+            title="Image Quality"
+            subtitle={`Currently: ${settings.imageQuality.charAt(0).toUpperCase() + settings.imageQuality.slice(1)}`}
+            rightContent={<Text style={{ color: theme.accent, fontSize: 16 }}>›</Text>}
+            onPress={() => setModalVisible('quality')}
+          />
 
+          <SettingRow
+            title="Show Quick Presets"
+            subtitle="Display editing shortcuts above chat"
+            rightContent={
+              <Switch
+                value={settings.showPresets}
+                onValueChange={(value) => saveSettings({ ...settings, showPresets: value })}
+              />
+            }
+            isLast
+          />
+        </View>
 
-        <SettingRow
-          title="Show Quick Presets"
-          subtitle="Display editing shortcuts above chat"
-          rightContent={
-            <Switch
-              value={settings.showPresets}
-              onValueChange={(value) => saveSettings({ ...settings, showPresets: value })}
-            />
-          }
-        />
+        {/* Chat & History Section */}
+        <View style={{
+          backgroundColor: theme.secondary,
+          borderRadius: 20,
+          padding: 20,
+          marginBottom: 24,
+          borderWidth: 1,
+          borderColor: theme.border
+        }}>
+          <Text style={{ 
+            fontSize: 22, 
+            fontWeight: '800', 
+            color: theme.text, 
+            marginBottom: 16,
+            letterSpacing: -0.5
+          }}>
+            💬 Chat & History
+          </Text>
 
-        {/* Chat & History */}
-        <Text style={{ fontSize: 20, fontWeight: 'bold', color: theme.text, marginTop: 32, marginBottom: 16 }}>
-          💬 Chat & History
-        </Text>
+          <SettingRow
+            title="Enable Chat History"
+            subtitle="Save conversations for later"
+            rightContent={
+              <Switch
+                value={settings.enableHistory}
+                onValueChange={(value) => saveSettings({ ...settings, enableHistory: value })}
+              />
+            }
+          />
 
-        <SettingRow
-          title="Enable Chat History"
-          subtitle="Save conversations for later"
-          rightContent={
-            <Switch
-              value={settings.enableHistory}
-              onValueChange={(value) => saveSettings({ ...settings, enableHistory: value })}
-            />
-          }
-        />
+          <SettingRow
+            title="Storage Info"
+            subtitle={`${storageInfo.chatSessions} saved chats • ${Math.round(storageInfo.totalSize)}KB used`}
+            rightContent={<Text style={{ color: theme.textSecondary, fontSize: 14 }}>ℹ️</Text>}
+          />
 
-        <SettingRow
-          title="Storage Info"
-          subtitle={`${storageInfo.chatSessions} saved chats • ${Math.round(storageInfo.totalSize)}KB used`}
-          rightContent={<Text style={{ color: '#666', fontSize: 14 }}>ℹ️</Text>}
-        />
+          <SettingRow
+            title="Clear Chat History"
+            subtitle="Delete all saved conversations"
+            rightContent={<Text style={{ color: '#ff4444', fontSize: 16 }}>🗑️</Text>}
+            onPress={clearChatHistory}
+            isLast
+          />
+        </View>
 
-        <SettingRow
-          title="Clear Chat History"
-          subtitle="Delete all saved conversations"
-          rightContent={<Text style={{ color: '#ff4444', fontSize: 16 }}>🗑️</Text>}
-          onPress={clearChatHistory}
-        />
+        {/* App Settings Section */}
+        <View style={{
+          backgroundColor: theme.secondary,
+          borderRadius: 20,
+          padding: 20,
+          marginBottom: 24,
+          borderWidth: 1,
+          borderColor: theme.border
+        }}>
+          <Text style={{ 
+            fontSize: 22, 
+            fontWeight: '800', 
+            color: theme.text, 
+            marginBottom: 16,
+            letterSpacing: -0.5
+          }}>
+            ⚙️ App Settings
+          </Text>
 
-        {/* App Settings */}
-        <Text style={{ fontSize: 20, fontWeight: 'bold', color: theme.text, marginTop: 32, marginBottom: 16 }}>
-          ⚙️ App Settings
-        </Text>
+          <SettingRow
+            title="Dark Mode"
+            subtitle="Toggle between light and dark themes"
+            rightContent={
+              <Switch
+                value={isDark}
+                onValueChange={toggleTheme}
+              />
+            }
+          />
 
-        <SettingRow
-          title="Dark Mode"
-          subtitle="Toggle between light and dark themes"
-          rightContent={
-            <Switch
-              value={isDark}
-              onValueChange={toggleTheme}
-            />
-          }
-        />
+          <SettingRow
+            title="Content Policy"
+            subtitle="Community guidelines and safety"
+            rightContent={<Text style={{ color: theme.accent, fontSize: 16 }}>›</Text>}
+            onPress={() => router.push('/content-policy')}
+          />
 
-        <SettingRow
-          title="Reset All Settings"
-          subtitle="Restore default preferences"
-          rightContent={<Text style={{ color: '#ff4444', fontSize: 16 }}>⚠️</Text>}
-          onPress={resetSettings}
-        />
+          <SettingRow
+            title="Reset All Settings"
+            subtitle="Restore default preferences"
+            rightContent={<Text style={{ color: '#ff4444', fontSize: 16 }}>⚠️</Text>}
+            onPress={resetSettings}
+            isLast
+          />
+        </View>
 
         {/* App Info */}
         <View style={{
-          backgroundColor: theme.primary,
-          padding: 20,
-          borderRadius: 12,
-          marginTop: 32,
-          marginBottom: 20,
+          backgroundColor: theme.secondary,
+          padding: 28,
+          borderRadius: 20,
           alignItems: 'center',
           borderWidth: 1,
           borderColor: theme.border
         }}>
-          <Text style={{ fontSize: 24, marginBottom: 8 }}>🎨</Text>
-          <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.text }}>
+          <Text style={{ fontSize: 32, marginBottom: 12 }}>🎨</Text>
+          <Text style={{ 
+            fontSize: 24, 
+            fontWeight: '800', 
+            color: theme.text,
+            letterSpacing: -0.5
+          }}>
             PixelChat
           </Text>
-          <Text style={{ fontSize: 14, color: theme.textSecondary, marginTop: 4 }}>
+          <Text style={{ 
+            fontSize: 16, 
+            color: theme.textSecondary, 
+            marginTop: 8,
+            fontWeight: '500'
+          }}>
             AI Photo Editor v1.0
           </Text>
-          <Text style={{ fontSize: 12, color: theme.textTertiary, marginTop: 8, textAlign: 'center' }}>
-            Powered by Google Gemini 2.5 Flash Image
+          <Text style={{ 
+            fontSize: 14, 
+            color: theme.textTertiary, 
+            marginTop: 12, 
+            textAlign: 'center',
+            lineHeight: 20
+          }}>
+            Powered by Mithril Labs LLC
           </Text>
         </View>
 
       </ScrollView>
 
       {/* Back Button */}
-      <View style={{ padding: 20, backgroundColor: theme.secondary }}>
+      <View style={{ 
+        padding: 24, 
+        backgroundColor: theme.primary,
+        borderTopWidth: 1,
+        borderTopColor: theme.border
+      }}>
         <TouchableOpacity
           style={{
             backgroundColor: theme.accent,
-            padding: 16,
-            borderRadius: 12,
-            alignItems: 'center'
+            padding: 18,
+            borderRadius: 16,
+            alignItems: 'center',
+            shadowColor: theme.accent,
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 12,
+            elevation: 8
           }}
           onPress={() => router.back()}
+          activeOpacity={0.8}
         >
-          <Text style={{ color: 'white', fontSize: 16, fontWeight: '600' }}>
+          <Text style={{ 
+            color: 'white', 
+            fontSize: 16, 
+            fontWeight: '700' 
+          }}>
             ← Back to Home
           </Text>
         </TouchableOpacity>

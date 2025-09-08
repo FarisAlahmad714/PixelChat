@@ -6,12 +6,15 @@ import {
   TouchableOpacity,
   Image,
   Alert,
-  RefreshControl
+  RefreshControl,
+  StatusBar
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import { useTheme } from '../context/ThemeContext';
 
 export default function History() {
+  const { theme } = useTheme();
   const [sessions, setSessions] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -88,19 +91,32 @@ export default function History() {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: 'white' }}>
+    <View style={{ flex: 1, backgroundColor: theme.primary }}>
+      <StatusBar barStyle={theme.statusBarStyle} />
+      
       {/* Header */}
       <View style={{ 
-        padding: 15, 
-        paddingTop: 60,
+        backgroundColor: theme.secondary,
+        paddingTop: 80, 
+        paddingBottom: 30,
+        paddingHorizontal: 30,
         borderBottomWidth: 1, 
-        borderBottomColor: '#e0e0e0',
-        backgroundColor: '#f8f9fa'
+        borderBottomColor: theme.border
       }}>
-        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#333' }}>
+        <Text style={{ 
+          fontSize: 36, 
+          fontWeight: '800', 
+          color: theme.text,
+          letterSpacing: -1
+        }}>
           Chat History
         </Text>
-        <Text style={{ fontSize: 14, color: '#666', marginTop: 5 }}>
+        <Text style={{ 
+          fontSize: 16, 
+          color: theme.textSecondary, 
+          marginTop: 8,
+          fontWeight: '400'
+        }}>
           {sessions.length} saved conversations
         </Text>
       </View>
@@ -108,36 +124,62 @@ export default function History() {
       {/* Sessions List */}
       <ScrollView 
         style={{ flex: 1 }}
+        contentContainerStyle={{ 
+          padding: 24,
+          paddingBottom: 100,
+          ...(sessions.length === 0 && { 
+            flex: 1, 
+            justifyContent: 'center', 
+            alignItems: 'center' 
+          })
+        }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
+        showsVerticalScrollIndicator={false}
       >
         {sessions.length === 0 ? (
           <View style={{ 
-            flex: 1, 
-            justifyContent: 'center', 
-            alignItems: 'center', 
-            padding: 40,
-            marginTop: 100
+            alignItems: 'center',
+            paddingVertical: 60
           }}>
-            <Text style={{ fontSize: 50, marginBottom: 20 }}>💬</Text>
-            <Text style={{ fontSize: 18, color: '#666', textAlign: 'center' }}>
+            <Text style={{ fontSize: 72, marginBottom: 24 }}>💬</Text>
+            <Text style={{ 
+              fontSize: 22, 
+              fontWeight: '600',
+              color: theme.text, 
+              textAlign: 'center',
+              marginBottom: 12
+            }}>
               No chat history yet
             </Text>
-            <Text style={{ fontSize: 14, color: '#999', textAlign: 'center', marginTop: 10 }}>
-              Start a new chat session to see it here
+            <Text style={{ 
+              fontSize: 16, 
+              color: theme.textSecondary, 
+              textAlign: 'center',
+              lineHeight: 24
+            }}>
+              Start editing photos to see your{'\n'}conversations appear here
             </Text>
           </View>
         ) : (
-          sessions.map((session) => (
+          sessions.map((session, index) => (
             <TouchableOpacity
               key={session.id}
               style={{
+                backgroundColor: theme.secondary,
+                borderRadius: 20,
+                padding: 20,
+                marginBottom: 16,
+                borderWidth: 1,
+                borderColor: theme.border,
                 flexDirection: 'row',
-                padding: 15,
-                borderBottomWidth: 1,
-                borderBottomColor: '#f0f0f0',
-                alignItems: 'center'
+                alignItems: 'center',
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.08,
+                shadowRadius: 8,
+                elevation: 4
               }}
               onPress={() => {
                 router.push({
@@ -148,28 +190,49 @@ export default function History() {
                   }
                 });
               }}
+              activeOpacity={0.7}
             >
               {/* Image thumbnail */}
-              <Image
-                source={{ uri: session.originalImageUri }}
-                style={{
-                  width: 60,
-                  height: 60,
-                  borderRadius: 8,
-                  marginRight: 15,
-                  backgroundColor: '#f0f0f0'
-                }}
-              />
+              <View style={{
+                borderRadius: 16,
+                overflow: 'hidden',
+                marginRight: 16,
+                borderWidth: 1,
+                borderColor: theme.border
+              }}>
+                <Image
+                  source={{ uri: session.originalImageUri }}
+                  style={{
+                    width: 70,
+                    height: 70,
+                    backgroundColor: theme.tertiary
+                  }}
+                />
+              </View>
               
               {/* Chat info */}
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: '#333' }} numberOfLines={1}>
+                <Text style={{ 
+                  fontSize: 17, 
+                  fontWeight: '700', 
+                  color: theme.text,
+                  marginBottom: 6
+                }} numberOfLines={1}>
                   {getLastUserMessage(session.messages)}
                 </Text>
-                <Text style={{ fontSize: 14, color: '#666', marginTop: 4 }}>
+                <Text style={{ 
+                  fontSize: 14, 
+                  color: theme.textSecondary, 
+                  marginBottom: 4,
+                  fontWeight: '500'
+                }}>
                   {session.messages.length} messages
                 </Text>
-                <Text style={{ fontSize: 12, color: '#999', marginTop: 2 }}>
+                <Text style={{ 
+                  fontSize: 13, 
+                  color: theme.textTertiary,
+                  fontWeight: '400'
+                }}>
                   {formatDate(session.updatedAt)}
                 </Text>
               </View>
@@ -177,12 +240,19 @@ export default function History() {
               {/* Delete button */}
               <TouchableOpacity
                 style={{
-                  padding: 10,
-                  marginLeft: 10
+                  backgroundColor: '#ff444420',
+                  borderRadius: 12,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: '#ff444440'
                 }}
-                onPress={() => confirmDelete(session)}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  confirmDelete(session);
+                }}
+                activeOpacity={0.7}
               >
-                <Text style={{ color: '#ff4444', fontSize: 18 }}>🗑️</Text>
+                <Text style={{ color: '#ff4444', fontSize: 16 }}>🗑️</Text>
               </TouchableOpacity>
             </TouchableOpacity>
           ))
@@ -193,16 +263,23 @@ export default function History() {
       <TouchableOpacity 
         style={{ 
           position: 'absolute',
-          top: 50,
-          left: 15,
-          padding: 8,
-          backgroundColor: 'rgba(0,0,0,0.1)',
-          borderRadius: 20
+          top: 95,
+          right: 24,
+          padding: 12,
+          backgroundColor: theme.accent + '20',
+          borderRadius: 20,
+          borderWidth: 1,
+          borderColor: theme.border
         }}
         onPress={() => router.back()}
+        activeOpacity={0.8}
       >
-        <Text style={{ color: '#333', fontSize: 16 }}>
-          ← Back
+        <Text style={{ 
+          color: theme.accent, 
+          fontSize: 16, 
+          fontWeight: '600' 
+        }}>
+          Back →
         </Text>
       </TouchableOpacity>
     </View>

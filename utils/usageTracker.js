@@ -65,7 +65,7 @@ export class UsageTracker {
     }
   }
 
-  static async recordEdit(presetUsed = null) {
+  static async recordEdit(editType = 'photo_edit', actualCost = null) {
     try {
       const stats = await this.getUsageStats();
       const now = new Date();
@@ -91,11 +91,24 @@ export class UsageTracker {
       stats.dailyEdits += 1;
       stats.monthlyEdits += 1;
       stats.lastEditDate = now.toISOString();
-      stats.totalCost += TIERS.FREE.costPerEdit;
+      
+      // Use actual cost if provided, otherwise use default
+      const cost = actualCost !== null ? actualCost : TIERS.FREE.costPerEdit;
+      stats.totalCost += cost;
 
-      // Track preset usage
-      if (presetUsed) {
-        stats.mostUsedPresets[presetUsed] = (stats.mostUsedPresets[presetUsed] || 0) + 1;
+      // Track edit types
+      if (!stats.editTypes) stats.editTypes = {};
+      if (!stats.editTypes[editType]) {
+        stats.editTypes[editType] = 0;
+      }
+      stats.editTypes[editType] += 1;
+
+      // For backwards compatibility with photo editing presets
+      if (editType === 'photo_edit') {
+        const presetUsed = actualCost; // In old usage, second param was preset
+        if (typeof presetUsed === 'string') {
+          stats.mostUsedPresets[presetUsed] = (stats.mostUsedPresets[presetUsed] || 0) + 1;
+        }
       }
 
       await AsyncStorage.setItem('usage_stats', JSON.stringify(stats));

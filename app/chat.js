@@ -11,7 +11,8 @@ import {
   Alert,
   Keyboard,
   Modal,
-  Dimensions
+  Dimensions,
+  StatusBar
 } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -20,9 +21,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { UsageTracker } from '../utils/usageTracker';
+import { useTheme } from '../context/ThemeContext';
+import { ContentFilter } from '../utils/contentFilter';
 
 export default function Chat() {
   const { imageUri, sessionId } = useLocalSearchParams();
+  const { theme } = useTheme();
   const [messages, setMessages] = useState([
     {
       id: 1,
@@ -115,13 +119,37 @@ export default function Chat() {
     }
   };
 
-  // Load existing session on mount
+  // Load existing session on mount and check content
   useEffect(() => {
     loadAppSettings();
     if (sessionId) {
       loadChatSession(sessionId);
+    } else if (imageUri) {
+      // For new sessions, check content before allowing chat
+      checkInitialContent();
     }
   }, [sessionId]);
+
+  const checkInitialContent = async () => {
+    try {
+      const contentCheck = await ContentFilter.detectInappropriateContent(imageUri);
+      if (!contentCheck.isAppropriate) {
+        // Block the chat and show error
+        setMessages([{
+          id: 1,
+          text: ContentFilter.getBlockedContentMessage(contentCheck.reason),
+          isAI: true,
+          timestamp: new Date().toLocaleTimeString(),
+          isError: true,
+          showRetry: false
+        }]);
+        return;
+      }
+    } catch (error) {
+      console.error('Content filtering error during init:', error);
+      // On error, allow chat but log for review
+    }
+  };
 
   const openImageModal = (imageUri) => {
     setSelectedImage(imageUri);
@@ -259,15 +287,69 @@ export default function Chat() {
       }, 200);
       
       try {
+        // Content filtering check before processing
+        const contentCheck = await ContentFilter.detectInappropriateContent(currentWorkingImage);
+        if (!contentCheck.isAppropriate) {
+          const errorResponse = {
+            id: messages.length + 2,
+            text: ContentFilter.getBlockedContentMessage(contentCheck.reason),
+            isAI: true,
+            timestamp: new Date().toLocaleTimeString(),
+            isError: true,
+            showRetry: false
+          };
+          
+          setMessages(prev => {
+            const newMessages = [...prev];
+            const loadingIndex = newMessages.findIndex(msg => msg.isLoading);
+            if (loadingIndex !== -1) {
+              newMessages[loadingIndex] = errorResponse;
+            } else {
+              newMessages.push(errorResponse);
+            }
+            return newMessages;
+          });
+          
+          setTimeout(() => {
+            scrollViewRef.current?.scrollToEnd({ animated: true });
+          }, 100);
+          return;
+        }
+
         // Get AI response from Gemini 2.5 Flash Image (Nano Banana) - the photo editing model
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-image-preview" });
         
         // Convert image to base64 (use current working image for iterative editing)
         const imageResponse = await fetch(currentWorkingImage);
+        if (!imageResponse.ok) {
+          throw new Error(`Failed to load image: ${imageResponse.status} ${imageResponse.statusText}`);
+        }
+        
         const blob = await imageResponse.blob();
-        const base64 = await new Promise((resolve) => {
+        if (!blob || blob.size === 0) {
+          throw new Error('Image file is empty or corrupted');
+        }
+        
+        // Check image size (limit to ~10MB to avoid issues)
+        if (blob.size > 10 * 1024 * 1024) {
+          throw new Error('Image is too large (max 10MB). Please use a smaller image.');
+        }
+        
+        const base64 = await new Promise((resolve, reject) => {
           const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result.split(',')[1]);
+          reader.onloadend = () => {
+            try {
+              const result = reader.result.split(',')[1];
+              if (!result) {
+                reject(new Error('Failed to convert image to base64'));
+              } else {
+                resolve(result);
+              }
+            } catch (err) {
+              reject(new Error('Image conversion failed'));
+            }
+          };
+          reader.onerror = () => reject(new Error('Failed to read image file'));
           reader.readAsDataURL(blob);
         });
 
@@ -356,11 +438,39 @@ Generate a new edited version of this image that fulfills the user's editing req
         }, 100);
       } catch (error) {
         console.error('AI Error:', error);
+        
+        // Determine specific error type and provide appropriate message
+        let errorMessage = "Sorry, I'm having trouble processing your request right now.";
+        let showRetryButton = true;
+        
+        if (!navigator.onLine || error.code === 'NETWORK_ERROR') {
+          errorMessage = "🌐 No internet connection. Please check your network and try again.";
+        } else if (error.message?.includes('429') || error.message?.includes('quota') || error.message?.includes('rate limit')) {
+          errorMessage = "🚫 API limit reached. Please wait a moment and try again, or upgrade to Premium for more edits.";
+        } else if (error.message?.includes('401') || error.message?.includes('unauthorized')) {
+          errorMessage = "🔑 Authentication error. Please restart the app and try again.";
+        } else if (error.message?.includes('400') || error.message?.includes('invalid')) {
+          errorMessage = "⚠️ Invalid request. Try rephrasing your edit request or selecting a different photo.";
+          showRetryButton = false;
+        } else if (error.message?.includes('413') || error.message?.includes('too large')) {
+          errorMessage = "📏 Image is too large. Try using a smaller photo or compress it first.";
+          showRetryButton = false;
+        } else if (error.message?.includes('SAFETY') || error.message?.includes('blocked') || error.message?.includes('content policy')) {
+          errorMessage = "🔒 This image violates our content policy and cannot be edited.\n\nReason: Inappropriate content detected\n\nPlease select a family-friendly photo to continue editing.";
+          showRetryButton = false;
+        } else if (error.message?.includes('timeout')) {
+          errorMessage = "⏱️ Request timed out. The AI service is busy, please try again in a moment.";
+        } else if (error.name === 'TypeError' && error.message?.includes('fetch')) {
+          errorMessage = "🌐 Network error occurred. Please check your connection and try again.";
+        }
+        
         const errorResponse = {
           id: messages.length + 2,
-          text: "Sorry, I'm having trouble processing your request right now. Please try again!",
+          text: errorMessage,
           isAI: true,
-          timestamp: new Date().toLocaleTimeString()
+          timestamp: new Date().toLocaleTimeString(),
+          isError: true,
+          showRetry: showRetryButton
         };
         // Replace loading message with error response
         setMessages(prev => {
@@ -392,38 +502,56 @@ Generate a new edited version of this image that fulfills the user's editing req
 
   return (
     <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: 'white' }}
+      style={{ flex: 1, backgroundColor: theme.primary }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
     >
-      {/* Header with photo */}
+      <StatusBar barStyle={theme.statusBarStyle} />
+      
+      {/* Header */}
       <View style={{ 
-        padding: 15, 
+        backgroundColor: theme.secondary,
+        paddingTop: 60, 
+        paddingBottom: 20,
+        paddingHorizontal: 24,
         borderBottomWidth: 1, 
-        borderBottomColor: '#e0e0e0',
+        borderBottomColor: theme.border,
         alignItems: 'center'
       }}>
-        <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#007AFF', marginBottom: 10 }}>
-          AI Photo Editor
+        <Text style={{ 
+          fontSize: 24, 
+          fontWeight: '800', 
+          color: theme.text, 
+          marginBottom: 12,
+          letterSpacing: -0.5
+        }}>
+          AI Studio
         </Text>
         {imageUri && (
-          <View style={{ alignItems: 'center' }}>
+          <View style={{ 
+            backgroundColor: theme.primary,
+            borderRadius: 16,
+            padding: 16,
+            borderWidth: 1,
+            borderColor: theme.border,
+            alignItems: 'center'
+          }}>
             <Image 
               source={{ uri: imageUri }} 
               style={{ 
-                width: 120, 
-                height: 120, 
-                borderRadius: 8,
+                width: 100, 
+                height: 100, 
+                borderRadius: 12,
                 resizeMode: 'cover'
               }} 
             />
             <Text style={{ 
               fontSize: 12, 
-              color: '#666', 
-              marginTop: 4,
+              color: theme.textSecondary, 
+              marginTop: 8,
               fontWeight: '500'
             }}>
-              Original Photo
+              Working Image
             </Text>
           </View>
         )}
@@ -432,7 +560,7 @@ Generate a new edited version of this image that fulfills the user's editing req
       {/* Chat Messages */}
       <ScrollView 
         ref={scrollViewRef}
-        style={{ flex: 1, padding: 15 }}
+        style={{ flex: 1, paddingHorizontal: 20, paddingTop: 20 }}
         contentContainerStyle={{ paddingBottom: 20 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -442,22 +570,35 @@ Generate a new edited version of this image that fulfills the user's editing req
             key={message.id}
             style={{
               alignSelf: message.isAI ? 'flex-start' : 'flex-end',
-              backgroundColor: message.isAI ? '#f0f0f0' : '#007AFF',
-              padding: 12,
-              borderRadius: 12,
-              marginVertical: 5,
-              maxWidth: '80%',
+              backgroundColor: message.isAI ? theme.secondary : theme.accent,
+              padding: 16,
+              borderRadius: 18,
+              marginVertical: 8,
+              maxWidth: '85%',
+              borderWidth: 1,
+              borderColor: message.isAI ? theme.border : 'transparent',
+              shadowColor: message.isAI ? 'transparent' : theme.accent,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: message.isAI ? 0 : 0.3,
+              shadowRadius: 8,
+              elevation: message.isAI ? 0 : 6
             }}
           >
             {message.editedImage && (
-              <TouchableOpacity onPress={() => openImageModal(message.editedImage)}>
+              <TouchableOpacity 
+                onPress={() => openImageModal(message.editedImage)}
+                style={{
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                  marginBottom: 12
+                }}
+              >
                 <Image 
                   source={{ uri: message.editedImage }}
                   style={{
-                    width: 200,
-                    height: 200,
-                    borderRadius: 8,
-                    marginBottom: 10,
+                    width: 220,
+                    height: 220,
+                    borderRadius: 12,
                     resizeMode: 'cover'
                   }}
                 />
@@ -465,31 +606,66 @@ Generate a new edited version of this image that fulfills the user's editing req
             )}
             {message.isLoading && (
               <View style={{ 
-                backgroundColor: '#e0e0e0', 
-                width: 200, 
-                height: 200, 
-                borderRadius: 8, 
-                marginBottom: 10,
+                backgroundColor: theme.tertiary, 
+                width: 220, 
+                height: 220, 
+                borderRadius: 12, 
+                marginBottom: 12,
                 justifyContent: 'center',
-                alignItems: 'center'
+                alignItems: 'center',
+                borderWidth: 1,
+                borderColor: theme.border
               }}>
-                <Text style={{ fontSize: 30 }}>🎨</Text>
-                <Text style={{ fontSize: 14, color: '#666', marginTop: 5 }}>
-                  Editing...
+                <Text style={{ fontSize: 32 }}>🎨</Text>
+                <Text style={{ fontSize: 15, color: theme.textSecondary, marginTop: 8, fontWeight: '500' }}>
+                  Creating magic...
                 </Text>
               </View>
             )}
             <Text style={{ 
-              color: message.isAI ? '#333' : 'white',
+              color: message.isAI ? (message.isError ? '#ff4444' : theme.text) : 'white',
               fontSize: 16,
-              fontStyle: message.isLoading ? 'italic' : 'normal'
+              fontStyle: message.isLoading ? 'italic' : 'normal',
+              lineHeight: 22,
+              fontWeight: message.isAI ? '400' : '500'
             }}>
               {message.text}
             </Text>
+            
+            {/* Show retry button for errors */}
+            {message.isError && message.showRetry && (
+              <TouchableOpacity 
+                style={{
+                  backgroundColor: theme.accent,
+                  paddingHorizontal: 16,
+                  paddingVertical: 8,
+                  borderRadius: 16,
+                  marginTop: 12,
+                  alignSelf: 'flex-start'
+                }}
+                onPress={() => {
+                  // Retry the last message
+                  if (inputText.trim()) {
+                    sendMessage();
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={{
+                  color: 'white',
+                  fontSize: 14,
+                  fontWeight: '600'
+                }}>
+                  🔄 Retry
+                </Text>
+              </TouchableOpacity>
+            )}
+            
             <Text style={{ 
-              color: message.isAI ? '#666' : '#ccc',
+              color: message.isAI ? theme.textSecondary : 'rgba(255,255,255,0.7)',
               fontSize: 12,
-              marginTop: 5 
+              marginTop: 8,
+              fontWeight: '400'
             }}>
               {message.timestamp}
             </Text>
@@ -500,84 +676,107 @@ Generate a new edited version of this image that fulfills the user's editing req
       {/* Quick Edit Presets - Only show if enabled in settings */}
       {appSettings.showPresets && (
         <View style={{ 
-          paddingHorizontal: 15, 
-          paddingTop: 10,
+          paddingHorizontal: 20, 
+          paddingVertical: 16,
           borderTopWidth: 1, 
-          borderTopColor: '#e0e0e0',
-          backgroundColor: '#f8f9fa'
+          borderTopColor: theme.border,
+          backgroundColor: theme.secondary
         }}>
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false}
-          style={{ paddingBottom: 10 }}
-        >
-          {[
-            { emoji: '☀️', text: 'Brighten', prompt: 'Make this photo brighter and more vibrant' },
-            { emoji: '✂️', text: 'Remove BG', prompt: 'Remove the background from this photo' },
-            { emoji: '📷', text: 'Vintage', prompt: 'Make this photo look vintage and retro' },
-            { emoji: '🌈', text: 'Colorful', prompt: 'Make this photo more colorful and saturated' },
-            { emoji: '🌫️', text: 'Blur BG', prompt: 'Blur the background while keeping the subject sharp' },
-            { emoji: '🎨', text: 'Artistic', prompt: 'Make this photo look like a beautiful painting' },
-            { emoji: '⚫', text: 'B&W', prompt: 'Convert this photo to black and white with dramatic contrast' },
-            { emoji: '✨', text: 'Enhance', prompt: 'Enhance this photo to make it look professional' }
-          ].map((preset, index) => (
-            <TouchableOpacity
-              key={index}
-              style={{
-                backgroundColor: 'white',
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderRadius: 20,
-                marginRight: 8,
-                borderWidth: 1,
-                borderColor: '#e0e0e0',
-                alignItems: 'center',
-                minWidth: 70
-              }}
-              onPress={() => {
-                if (!isLoading) {
-                  setInputText(preset.prompt);
-                  setTimeout(() => sendMessage(preset.text), 100);
-                }
-              }}
-              disabled={isLoading}
-            >
-              <Text style={{ fontSize: 16, marginBottom: 2 }}>{preset.emoji}</Text>
-              <Text style={{ 
-                fontSize: 11, 
-                color: isLoading ? '#ccc' : '#666',
-                fontWeight: '500'
-              }}>
-                {preset.text}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+          <Text style={{ 
+            fontSize: 16, 
+            fontWeight: '700', 
+            color: theme.text, 
+            marginBottom: 12,
+            letterSpacing: -0.3
+          }}>
+            Quick Actions
+          </Text>
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -4 }}
+            contentContainerStyle={{ paddingHorizontal: 4 }}
+          >
+            {[
+              { emoji: '☀️', text: 'Brighten', prompt: 'Make this photo brighter and more vibrant' },
+              { emoji: '✂️', text: 'Remove BG', prompt: 'Remove the background from this photo' },
+              { emoji: '📷', text: 'Vintage', prompt: 'Make this photo look vintage and retro' },
+              { emoji: '🌈', text: 'Colorful', prompt: 'Make this photo more colorful and saturated' },
+              { emoji: '🌫️', text: 'Blur BG', prompt: 'Blur the background while keeping the subject sharp' },
+              { emoji: '🎨', text: 'Artistic', prompt: 'Make this photo look like a beautiful painting' },
+              { emoji: '⚫', text: 'B&W', prompt: 'Convert this photo to black and white with dramatic contrast' },
+              { emoji: '✨', text: 'Enhance', prompt: 'Enhance this photo to make it look professional' }
+            ].map((preset, index) => (
+              <TouchableOpacity
+                key={index}
+                style={{
+                  backgroundColor: theme.primary,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderRadius: 16,
+                  marginRight: 12,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  alignItems: 'center',
+                  minWidth: 80,
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.1,
+                  shadowRadius: 4,
+                  elevation: 3
+                }}
+                onPress={() => {
+                  if (!isLoading) {
+                    setInputText(preset.prompt);
+                    setTimeout(() => sendMessage(preset.text), 100);
+                  }
+                }}
+                disabled={isLoading}
+                activeOpacity={0.7}
+              >
+                <Text style={{ fontSize: 20, marginBottom: 4 }}>{preset.emoji}</Text>
+                <Text style={{ 
+                  fontSize: 12, 
+                  color: isLoading ? theme.textTertiary : theme.text,
+                  fontWeight: '600',
+                  textAlign: 'center'
+                }}>
+                  {preset.text}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </View>
       )}
       
       {/* Input Area */}
       <View style={{ 
         flexDirection: 'row', 
-        padding: 15, 
-        paddingTop: 10,
-        backgroundColor: '#f8f9fa',
-        alignItems: 'center'
+        padding: 20, 
+        paddingTop: 16,
+        backgroundColor: theme.secondary,
+        alignItems: 'flex-end',
+        borderTopWidth: 1,
+        borderTopColor: theme.border
       }}>
         <TextInput
           ref={textInputRef}
           style={{
             flex: 1,
             borderWidth: 1,
-            borderColor: '#ccc',
+            borderColor: theme.border,
+            backgroundColor: theme.primary,
             borderRadius: 20,
-            paddingHorizontal: 15,
-            paddingVertical: 10,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
             fontSize: 16,
-            marginRight: 10,
-            maxHeight: 100
+            marginRight: 12,
+            maxHeight: 100,
+            color: theme.text,
+            fontWeight: '400'
           }}
-          placeholder="Tell me how to edit your photo..."
+          placeholder="Describe your photo edit..."
+          placeholderTextColor={theme.textSecondary}
           value={inputText}
           onChangeText={setInputText}
           multiline
@@ -587,16 +786,26 @@ Generate a new edited version of this image that fulfills the user's editing req
         />
         <TouchableOpacity
           style={{
-            backgroundColor: isLoading ? '#ccc' : '#007AFF',
+            backgroundColor: isLoading ? theme.tertiary : theme.accent,
             borderRadius: 20,
             paddingHorizontal: 20,
-            paddingVertical: 10
+            paddingVertical: 12,
+            shadowColor: theme.accent,
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: isLoading ? 0 : 0.3,
+            shadowRadius: 8,
+            elevation: isLoading ? 0 : 6
           }}
           onPress={sendMessage}
           disabled={isLoading}
+          activeOpacity={0.8}
         >
-          <Text style={{ color: 'white', fontWeight: '600' }}>
-            {isLoading ? 'AI...' : 'Send'}
+          <Text style={{ 
+            color: 'white', 
+            fontWeight: '700',
+            fontSize: 16
+          }}>
+            {isLoading ? '✨' : '🚀'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -605,15 +814,18 @@ Generate a new edited version of this image that fulfills the user's editing req
       <TouchableOpacity 
         style={{ 
           position: 'absolute',
-          top: 50,
-          left: 15,
-          padding: 8,
-          backgroundColor: 'rgba(0,0,0,0.3)',
-          borderRadius: 20
+          top: 65,
+          left: 20,
+          padding: 12,
+          backgroundColor: theme.accent + '20',
+          borderRadius: 20,
+          borderWidth: 1,
+          borderColor: theme.border
         }}
         onPress={() => router.back()}
+        activeOpacity={0.8}
       >
-        <Text style={{ color: 'white', fontSize: 16 }}>
+        <Text style={{ color: theme.accent, fontSize: 16, fontWeight: '600' }}>
           ← Back
         </Text>
       </TouchableOpacity>
@@ -660,41 +872,50 @@ Generate a new edited version of this image that fulfills the user's editing req
           {/* Modal Controls */}
           <View style={{
             position: 'absolute',
-            bottom: 50,
+            bottom: 60,
             flexDirection: 'row',
-            justifyContent: 'space-around',
+            justifyContent: 'space-between',
             width: '100%',
-            paddingHorizontal: 20
+            paddingHorizontal: 30
           }}>
             <TouchableOpacity
               style={{
-                backgroundColor: '#007AFF',
-                padding: 15,
-                borderRadius: 25,
-                minWidth: 120,
-                alignItems: 'center'
+                backgroundColor: theme.accent,
+                padding: 18,
+                borderRadius: 20,
+                minWidth: 140,
+                alignItems: 'center',
+                shadowColor: theme.accent,
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.4,
+                shadowRadius: 12,
+                elevation: 8
               }}
               onPress={() => {
                 saveImageToGallery(selectedImage);
                 closeImageModal();
               }}
+              activeOpacity={0.8}
             >
-              <Text style={{ color: 'white', fontWeight: '600', fontSize: 16 }}>
-                💾 Save
+              <Text style={{ color: 'white', fontWeight: '700', fontSize: 16 }}>
+                💾 Save Photo
               </Text>
             </TouchableOpacity>
             
             <TouchableOpacity
               style={{
-                backgroundColor: 'rgba(255,255,255,0.2)',
-                padding: 15,
-                borderRadius: 25,
-                minWidth: 120,
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.3)',
+                padding: 18,
+                borderRadius: 20,
+                minWidth: 140,
                 alignItems: 'center'
               }}
               onPress={closeImageModal}
+              activeOpacity={0.8}
             >
-              <Text style={{ color: 'white', fontWeight: '600', fontSize: 16 }}>
+              <Text style={{ color: 'white', fontWeight: '700', fontSize: 16 }}>
                 ✕ Close
               </Text>
             </TouchableOpacity>
@@ -704,13 +925,16 @@ Generate a new edited version of this image that fulfills the user's editing req
           <TouchableOpacity
             style={{
               position: 'absolute',
-              top: 50,
-              right: 20,
-              backgroundColor: 'rgba(0,0,0,0.5)',
+              top: 60,
+              right: 24,
+              backgroundColor: 'rgba(0,0,0,0.6)',
               borderRadius: 20,
-              padding: 10
+              padding: 12,
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.2)'
             }}
             onPress={closeImageModal}
+            activeOpacity={0.8}
           >
             <Text style={{ color: 'white', fontSize: 18, fontWeight: 'bold' }}>
               ✕

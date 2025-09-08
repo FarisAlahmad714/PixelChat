@@ -432,28 +432,40 @@ export default function PromptGuide() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.secondary }}>
+    <View style={{ flex: 1, backgroundColor: theme.primary }}>
       <StatusBar barStyle={theme.statusBarStyle} />
       
       {/* Header */}
       <View style={{
-        backgroundColor: theme.primary,
-        paddingTop: 60,
-        paddingBottom: 20,
-        paddingHorizontal: 20,
+        backgroundColor: theme.secondary,
+        paddingTop: 80,
+        paddingBottom: 30,
+        paddingHorizontal: 30,
         borderBottomWidth: 1,
         borderBottomColor: theme.border
       }}>
-        <Text style={{ fontSize: 28, fontWeight: 'bold', color: theme.text, textAlign: 'center' }}>
+        <Text style={{ 
+          fontSize: 36, 
+          fontWeight: '800', 
+          color: theme.text, 
+          textAlign: 'center',
+          letterSpacing: -1
+        }}>
           Prompt Guide
         </Text>
-        <Text style={{ fontSize: 16, color: theme.textSecondary, textAlign: 'center', marginTop: 4 }}>
+        <Text style={{ 
+          fontSize: 16, 
+          color: theme.textSecondary, 
+          textAlign: 'center', 
+          marginTop: 8,
+          fontWeight: '400'
+        }}>
           Master AI photo editing with better prompts
         </Text>
       </View>
 
       {/* Section Navigation */}
-      <View style={{ padding: 20, paddingBottom: 10 }}>
+      <View style={{ paddingHorizontal: 24, paddingVertical: 16 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <SectionButton id="basics" title="Basics" icon="🎯" />
           <SectionButton id="lighting" title="Lighting" icon="💡" />
@@ -465,24 +477,44 @@ export default function PromptGuide() {
       </View>
 
       {/* Content */}
-      <ScrollView style={{ flex: 1, paddingHorizontal: 20 }}>
+      <ScrollView 
+        style={{ flex: 1 }} 
+        contentContainerStyle={{ 
+          paddingHorizontal: 24,
+          paddingBottom: 100
+        }}
+        showsVerticalScrollIndicator={false}
+      >
         {renderContent()}
-        
-        <View style={{ height: 100 }} />
       </ScrollView>
 
       {/* Back Button */}
-      <View style={{ padding: 20, backgroundColor: theme.secondary }}>
+      <View style={{ 
+        padding: 24, 
+        backgroundColor: theme.primary,
+        borderTopWidth: 1,
+        borderTopColor: theme.border
+      }}>
         <TouchableOpacity
           style={{
             backgroundColor: theme.accent,
-            padding: 16,
-            borderRadius: 12,
-            alignItems: 'center'
+            padding: 18,
+            borderRadius: 16,
+            alignItems: 'center',
+            shadowColor: theme.accent,
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 12,
+            elevation: 8
           }}
           onPress={() => router.back()}
+          activeOpacity={0.8}
         >
-          <Text style={{ color: 'white', fontSize: 16, fontWeight: '600' }}>
+          <Text style={{ 
+            color: 'white', 
+            fontSize: 16, 
+            fontWeight: '700' 
+          }}>
             ← Back to Home
           </Text>
         </TouchableOpacity>
